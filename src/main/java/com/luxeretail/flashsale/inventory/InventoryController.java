@@ -7,7 +7,6 @@ import org.springframework.web.bind.annotation.*;
 import java.util.List;
 import java.util.Map;
 
-// Isolates this controller to run exclusively in the inventory-service container (Port 8082)
 @Profile("inventory")
 @RestController
 @RequestMapping("/api/inventory")
@@ -16,26 +15,34 @@ public class InventoryController {
 
     private final InventoryRepository repo;
 
-    // Add or update stock levels for a product SKU
+    // Add or overwrite stock levels regardless of whether current stock is null, 0, or >0
     @PostMapping("/stock")
     public InventoryItem addStock(@RequestBody Map<String, Object> payload) {
-        InventoryItem item = new InventoryItem();
-        if (payload.get("sku") != null) {
-            item.setSku(payload.get("sku").toString());
-        }
-        if (payload.get("availableStock") != null) {
-            item.setAvailableStock(Integer.parseInt(payload.get("availableStock").toString()));
-        }
+        String sku = payload.get("sku").toString();
+        int stockAmount = Integer.parseInt(payload.get("availableStock").toString());
+
+        InventoryItem item = repo.findBySku(sku).orElse(new InventoryItem());
+        item.setSku(sku);
+        item.setAvailableStock(stockAmount);
         return repo.save(item);
     }
 
-    // Retrieve all available inventory records
+    // RESTful PUT endpoint to update (or initialize) stock by SKU
+    @PutMapping("/{sku}")
+    public InventoryItem updateStock(@PathVariable String sku, @RequestBody Map<String, Object> payload) {
+        int stockAmount = Integer.parseInt(payload.get("availableStock").toString());
+
+        InventoryItem item = repo.findBySku(sku).orElse(new InventoryItem());
+        item.setSku(sku);
+        item.setAvailableStock(stockAmount);
+        return repo.save(item);
+    }
+
     @GetMapping
     public List<InventoryItem> getAllStock() {
         return repo.findAll();
     }
 
-    // Check current stock availability by product SKU
     @GetMapping("/{sku}")
     public ResponseEntity<InventoryItem> getStockBySku(@PathVariable String sku) {
         return repo.findBySku(sku)
@@ -43,12 +50,10 @@ public class InventoryController {
                 .orElse(ResponseEntity.notFound().build());
     }
 
-    // Inter-service endpoint called by order-service to reserve and deduct stock during flash sales
     @PostMapping("/deduct")
     public ResponseEntity<InventoryItem> deductStock(@RequestParam String sku, @RequestParam int quantity) {
         return repo.findBySku(sku)
                 .map(item -> {
-                    // Reject deduction if requested quantity exceeds available stock
                     if (item.getAvailableStock() < quantity) {
                         return ResponseEntity.badRequest().<InventoryItem>build();
                     }

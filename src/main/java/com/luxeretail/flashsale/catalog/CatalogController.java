@@ -14,14 +14,14 @@ import org.springframework.context.annotation.Profile;
 public class CatalogController {
     private final ProductRepository repo;
 
+    // Add a new product or update if SKU already exists
     @PostMapping("/products")
     public Product addProduct(@RequestBody Map<String, Object> payload) {
-        Product product = new Product();
-        if (payload.get("id") != null) {
-            product.setId(Long.valueOf(payload.get("id").toString()));
-        }
-        if (payload.get("sku") != null) {
-            product.setSku(payload.get("sku").toString());
+        String sku = payload.get("sku") != null ? payload.get("sku").toString() : null;
+        Product product = (sku != null) ? repo.findBySku(sku).orElse(new Product()) : new Product();
+
+        if (sku != null) {
+            product.setSku(sku);
         }
         if (payload.get("name") != null) {
             product.setName(payload.get("name").toString());
@@ -33,6 +33,25 @@ public class CatalogController {
             product.setFlashSaleActive(Boolean.parseBoolean(payload.get("flashSaleActive").toString()));
         }
         return repo.save(product);
+    }
+
+    // Update product name, price, or flashSaleActive via PUT
+    @PutMapping("/products/{sku}")
+    public ResponseEntity<Product> updateProduct(@PathVariable String sku, @RequestBody Map<String, Object> payload) {
+        return repo.findBySku(sku)
+                .map(product -> {
+                    if (payload.get("name") != null) {
+                        product.setName(payload.get("name").toString());
+                    }
+                    if (payload.get("price") != null) {
+                        product.setPrice(Double.valueOf(payload.get("price").toString()));
+                    }
+                    if (payload.get("flashSaleActive") != null) {
+                        product.setFlashSaleActive(Boolean.parseBoolean(payload.get("flashSaleActive").toString()));
+                    }
+                    return ResponseEntity.ok(repo.save(product));
+                })
+                .orElse(ResponseEntity.notFound().build());
     }
 
     @GetMapping("/products")
